@@ -372,22 +372,19 @@ class VideoDownloadService : Service() {
                     )
                 )
 
-                val groupedByHeight = info.formats
-                    ?.mapNotNull { fmt ->
-                        val h = fmt.height ?: 0
-                        if (h > 0) h to fmt else null
-                    }
-                    ?.groupBy({ it.first }, { it.second })
-                    .orEmpty()
+                val heightList: List<Int> = info.formats
+                    ?.mapNotNull { it.height }
+                    ?.filter { it > 0 }
+                    ?.distinct()
+                    ?.sortedDescending()
+                    ?: emptyList()
 
-                val sortedHeights = groupedByHeight.keys.sortedDescending()
-
-                sortedHeights.forEach { height ->
-                    val formatsAtHeight = groupedByHeight[height].orEmpty()
-                    val bestAtHeight = formatsAtHeight.maxByOrNull { it.tbr ?: 0.0 }
-                    val sizeBytes = bestAtHeight?.fileSize ?: bestAtHeight?.fileSizeApproximate ?: 0L
-                    val sizeStr = if (sizeBytes > 0) {
-                        String.format("%.1f MB", sizeBytes / (1024.0 * 1024.0))
+                for (height in heightList) {
+                    val formatsAtHeight = info.formats.orEmpty().filter { it.height == height }
+                    val bestAtHeight = formatsAtHeight.maxByOrNull { fmt -> fmt.tbr ?: 0.0 }
+                    val sizeBytes: Long = bestAtHeight?.fileSize ?: bestAtHeight?.fileSizeApproximate ?: 0L
+                    val sizeStr = if (sizeBytes > 0L) {
+                        String.format("%.1f MB", sizeBytes.toDouble() / (1024.0 * 1024.0))
                     } else {
                         "~MB"
                     }
