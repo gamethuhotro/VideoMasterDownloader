@@ -13,19 +13,12 @@ object StorageHelper {
 
     private const val APP_FOLDER = "VideoMaster"
 
-    /**
-     * Thư mục tạm trong bộ nhớ riêng của app để yt-dlp và FFmpeg tải phân đoạn + ghép file tốc độ cao
-     * mà không gặp rào cản quyền POSIX trên Android 10-15.
-     */
     fun getTempWorkDir(context: Context): File {
         val dir = File(context.cacheDir, "ytdl_work")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
-    /**
-     * Xuất file đã ghép hoàn chỉnh sang thư mục công cộng Movies/VideoMaster (tương thích Scoped Storage Android 10-15).
-     */
     fun exportToPublicMovies(context: Context, sourceFile: File): String {
         val safeName = sanitizeFileName(sourceFile.name)
 
@@ -85,6 +78,8 @@ object StorageHelper {
     }
 
     private fun sanitizeFileName(name: String): String {
-        return name.replace(Regex("[\\/:*?"<>|]"), "_").take(140)
+        val forbiddenChars = listOf('\\', '/', ':', '*', '?', '"', '<', '>', '|')
+        val cleaned = name.map { ch -> if (ch in forbiddenChars) '_' else ch }.joinToString("")
+        return cleaned.take(140)
     }
 }
