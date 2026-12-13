@@ -84,7 +84,6 @@ class VideoDownloadService : Service() {
                     )
                 }
 
-                // Lấy tiêu đề video trước (nếu thất bại với raw m3u8 thì dùng tên mặc định theo timestamp)
                 val resolvedTitle = runCatching {
                     val infoReq = YoutubeDLRequest(initialTask.url).apply {
                         applyHeaders(this, initialTask.headers)
@@ -102,17 +101,14 @@ class VideoDownloadService : Service() {
                 }
 
                 val request = YoutubeDLRequest(initialTask.url).apply {
-                    // Lưu vào thư mục tạm trước khi chuyển vào MediaStore
                     addOption("-o", "${workDir.absolutePath}/%(title).100s [%(id)s].%(ext)s")
                     addOption("--restrict-filenames")
                     addOption("--no-check-certificates")
                     addOption("--no-playlist")
 
-                    // Chọn định dạng chất lượng cao nhất hoặc định dạng người dùng chỉ định
                     addOption("-f", initialTask.formatSelector)
                     addOption("--merge-output-format", "mp4")
 
-                    // Tối ưu tốc độ tải đa luồng / đa phân đoạn (HLS/DASH & HTTP)
                     val threads = initialTask.concurrentFragments.coerceIn(1, 32)
                     addOption("--concurrent-fragments", threads)
                     addOption("-N", threads)
@@ -123,7 +119,6 @@ class VideoDownloadService : Service() {
                     addOption("--file-access-retries", "5")
                     addOption("--newline")
 
-                    // Gắn đầy đủ Header (Referer, User-Agent, Cookie) để vượt qua chặn hotlink/session
                     applyHeaders(this, initialTask.headers)
                 }
 
@@ -149,7 +144,6 @@ class VideoDownloadService : Service() {
                     )
                 }
 
-                // Tìm file thành phẩm trong thư mục tạm
                 val outputFile = workDir.listFiles()
                     ?.filter { it.isFile && it.length() > 0L }
                     ?.maxByOrNull { it.length() }
@@ -283,7 +277,7 @@ class VideoDownloadService : Service() {
 
     private fun acquireWakeLock() {
         if (wakeLock?.isHeld == false) {
-            wakeLock?.acquire(60 * 60 * 1000L) // Tối đa 60 phút
+            wakeLock?.acquire(60 * 60 * 1000L)
         }
     }
 
@@ -309,7 +303,6 @@ class VideoDownloadService : Service() {
     )
 
     private fun parseYtDlpLine(line: String): ParsedProgress {
-        // Ví dụ log yt-dlp: [download]  45.2% of ~124.50MiB at 12.40MiB/s ETA 00:05
         val matcher = PROGRESS_PATTERN.matcher(line)
         return if (matcher.find()) {
             ParsedProgress(
@@ -331,7 +324,7 @@ class VideoDownloadService : Service() {
         private const val EXTRA_TASK_ID = "extra_task_id"
 
         private val PROGRESS_PATTERN = Pattern.compile(
-            """\[download\]\s+(\d+(?:\.\d+)?)%\s+of\s+~?(\S+)\s+at\s+(\S+)\s+ETA\s+(\S+)"""
+            "\\[download\\]\\s+(\\d+(?:\\.\\d+)?)%\\s+of\\s+~?(\\S+)\\s+at\\s+(\\S+)\\s+ETA\\s+(\\S+)"
         )
 
         private val _tasks = MutableStateFlow<List<DownloadTaskState>>(emptyList())
@@ -355,9 +348,6 @@ class VideoDownloadService : Service() {
             }
         }
 
-        /**
-         * Phân tích danh sách các độ phân giải khả dụng trên đường dẫn video.
-         */
         suspend fun fetchAvailableFormats(
             url: String,
             headers: RequestHeaders
@@ -382,12 +372,18 @@ class VideoDownloadService : Service() {
                     )
                 )
 
-                val distinctHeights = info.formats
-                    ?.filter { (it.height ?: 0) > 0 }
-                    ?.groupBy { it.height }
-                    ?.toSortedMap(compareByDescending { it })
+                val groupedByHeight = info.formats
+                    ?.mapNotNull { fmt ->
+                        val h = fmt.height ?: 0
+                        if (h > 0) h to fmt else null
+                    }
+                    ?.groupBy({ it.first }, { it.second })
+                    .orEmpty()
 
-                distinctHeights?.forEach { (height, formatsAtHeight) ->
+                val sortedHeights = groupedByHeight.keys.sortedDescending()
+
+                sortedHeights.forEach { height ->
+                    val formatsAtHeight = groupedByHeight[height].orEmpty()
                     val bestAtHeight = formatsAtHeight.maxByOrNull { it.tbr ?: 0.0 }
                     val sizeBytes = bestAtHeight?.fileSize ?: bestAtHeight?.fileSizeApproximate ?: 0L
                     val sizeStr = if (sizeBytes > 0) {
