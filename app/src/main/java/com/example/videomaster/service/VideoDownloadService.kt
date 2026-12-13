@@ -372,17 +372,21 @@ class VideoDownloadService : Service() {
                     )
                 )
 
-                val heightList: List<Int> = info.formats
-                    ?.mapNotNull { it.height }
-                    ?.filter { it > 0 }
-                    ?.distinct()
-                    ?.sortedDescending()
-                    ?: emptyList()
+                val allFormats = info.formats.orEmpty()
+                val heightList: List<Int> = allFormats
+                    .mapNotNull { fmt -> fmt.height?.toInt() }
+                    .filter { h -> h > 0 }
+                    .distinct()
+                    .sortedDescending()
 
                 for (height in heightList) {
-                    val formatsAtHeight = info.formats.orEmpty().filter { it.height == height }
-                    val bestAtHeight = formatsAtHeight.maxByOrNull { fmt -> fmt.tbr ?: 0.0 }
-                    val sizeBytes: Long = bestAtHeight?.fileSize ?: bestAtHeight?.fileSizeApproximate ?: 0L
+                    val formatsAtHeight = allFormats.filter { fmt -> fmt.height?.toInt() == height }
+                    val bestAtHeight = formatsAtHeight.maxByOrNull { fmt ->
+                        fmt.tbr?.toDouble() ?: 0.0
+                    }
+                    val exactSize: Long = bestAtHeight?.fileSize?.toLong() ?: 0L
+                    val approxSize: Long = bestAtHeight?.fileSizeApproximate?.toLong() ?: 0L
+                    val sizeBytes: Long = if (exactSize > 0L) exactSize else approxSize
                     val sizeStr = if (sizeBytes > 0L) {
                         String.format("%.1f MB", sizeBytes.toDouble() / (1024.0 * 1024.0))
                     } else {
