@@ -70,6 +70,7 @@ class VideoDownloadService : Service() {
     private fun launchDownloadJob(initialTask: DownloadTaskState) {
         val job = serviceScope.launch {
             val taskId = initialTask.taskId
+            val cleanUrl = sanitizeVideoUrl(initialTask.url)
             val workDir = File(StorageHelper.getTempWorkDir(applicationContext), taskId).apply {
                 if (exists()) deleteRecursively()
                 mkdirs()
@@ -78,6 +79,7 @@ class VideoDownloadService : Service() {
             try {
                 updateTask(taskId) {
                     it.copy(
+                        url = cleanUrl,
                         status = DownloadStatus.ANALYZING,
                         errorMessage = null,
                         progressPercent = 0f
@@ -85,9 +87,8 @@ class VideoDownloadService : Service() {
                 }
 
                 val resolvedTitle = runCatching {
-                    val infoReq = YoutubeDLRequest(initialTask.url).apply {
-                        applyHeaders(this, initialTask.headers)
-                        addOption("--no-check-certificates")
+                    val infoReq = YoutubeDLRequest(cleanUrl).apply {
+                        applyCommonOptions(this, cleanUrl, initialTask.headers)
                     }
                     YoutubeDL.getInstance().getInfo(infoReq).title
                 }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -100,12 +101,9 @@ class VideoDownloadService : Service() {
                     )
                 }
 
-                val request = YoutubeDLRequest(initialTask.url).apply {
+                val request = YoutubeDLRequest(cleanUrl).apply {
                     addOption("-o", "${workDir.absolutePath}/%(title).100s [%(id)s].%(ext)s")
                     addOption("--restrict-filenames")
-                    addOption("--no-check-certificates")
-                    addOption("--no-playlist")
-
                     addOption("-f", initialTask.formatSelector)
                     addOption("--merge-output-format", "mp4")
 
@@ -119,7 +117,7 @@ class VideoDownloadService : Service() {
                     addOption("--file-access-retries", "5")
                     addOption("--newline")
 
-                    applyHeaders(this, initialTask.headers)
+                    applyCommonOptions(this, cleanUrl, initialTask.headers)
                 }
 
                 YoutubeDL.getInstance().execute(request, taskId) { progress, _, line ->
@@ -330,13 +328,38 @@ class VideoDownloadService : Service() {
         private val _tasks = MutableStateFlow<List<DownloadTaskState>>(emptyList())
         val tasks: StateFlow<List<DownloadTaskState>> = _tasks
 
+        fun sanitizeVideoUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            return if (trimmed.contains("youtu.be/", ignoreCase = true)) {
+                trimmed.substringBefore("?")
+            } else {
+                trimmed
+            }
+        }
+
         private fun updateTask(taskId: String, transform: (DownloadTaskState) -> DownloadTaskState) {
             _tasks.update { list ->
                 list.map { if (it.taskId == taskId) transform(it) else it }
             }
         }
 
-        private fun applyHeaders(request: YoutubeDLRequest, headers: RequestHeaders) {
+        private fun applyCommonOptions(
+            request: YoutubeDLRequest,
+            url: String,
+            headers: RequestHeaders
+        ) {
+            request.addOption("--no-check-certificates")
+            request.addOption("--no-playlist")
+
+            val isYouTube = url.contains("youtube.com", ignoreCase = true) ||
+                url.contains("youtu.be", ignoreCase = true)
+            if (isYouTube) {
+                request.addOption(
+                    "--extractor-args",
+                    "youtube:player_client=android_vr,web,mweb"
+                )
+            }
+
             if (headers.userAgent.isNotBlank()) {
                 request.addOption("--user-agent", headers.userAgent.trim())
             }
@@ -348,15 +371,29 @@ class VideoDownloadService : Service() {
             }
         }
 
+        suspend fun updateEngine(context: Context): Result<String> = withContext(Dispatchers.IO) {
+            runCatching {
+                val status = YoutubeDL.getInstance().updateYoutubeDL(
+                    context.applicationContext,
+                    YoutubeDL.UpdateChannel.STABLE
+                )
+                val version = YoutubeDL.getInstance().version(context.applicationContext) ?: "mới nhất"
+                when (status) {
+                    YoutubeDL.UpdateStatus.DONE -> "Đã cập nhật yt-dlp thành công (phiên bản $version)"
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp đã ở phiên bản mới nhất ($version)"
+                    else -> "Trạng thái cập nhật: $status ($version)"
+                }
+            }
+        }
+
         suspend fun fetchAvailableFormats(
-            url: String,
+            rawUrl: String,
             headers: RequestHeaders
         ): Result<Pair<String, List<VideoFormatOption>>> = withContext(Dispatchers.IO) {
             runCatching {
-                val request = YoutubeDLRequest(url).apply {
-                    applyHeaders(this, headers)
-                    addOption("--no-check-certificates")
-                    addOption("--no-playlist")
+                val cleanUrl = sanitizeVideoUrl(rawUrl)
+                val request = YoutubeDLRequest(cleanUrl).apply {
+                    applyCommonOptions(this, cleanUrl, headers)
                 }
                 val info = YoutubeDL.getInstance().getInfo(request)
                 val title = info.title ?: "Video"
@@ -409,13 +446,14 @@ class VideoDownloadService : Service() {
         }
 
         fun enqueueDownload(context: Context, task: DownloadTaskState) {
+            val sanitizedTask = task.copy(url = sanitizeVideoUrl(task.url))
             _tasks.update { list ->
-                val filtered = list.filterNot { it.taskId == task.taskId }
-                listOf(task) + filtered
+                val filtered = list.filterNot { it.taskId == sanitizedTask.taskId }
+                listOf(sanitizedTask) + filtered
             }
             val intent = Intent(context, VideoDownloadService::class.java).apply {
                 action = ACTION_START_DOWNLOAD
-                putExtra(EXTRA_TASK_ID, task.taskId)
+                putExtra(EXTRA_TASK_ID, sanitizedTask.taskId)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
