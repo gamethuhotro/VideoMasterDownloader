@@ -1,12 +1,12 @@
 package com.example.videomaster.ui
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -77,7 +78,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen() {
+fun MainScreen(sharedUrl: String? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tasks by VideoDownloadService.tasks.collectAsState()
@@ -97,6 +98,16 @@ fun MainScreen() {
     var scannedTitle by remember { mutableStateOf<String?>(null) }
     var availableFormats by remember { mutableStateOf<List<VideoFormatOption>>(emptyList()) }
     var selectedFormatId by remember { mutableStateOf("bestvideo+bestaudio/best") }
+
+    LaunchedEffect(sharedUrl) {
+        if (!sharedUrl.isNullOrBlank()) {
+            urlInput = sharedUrl.trim()
+            selectedTab = 0
+            availableFormats = emptyList()
+            scannedTitle = null
+            scanError = null
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -163,22 +174,25 @@ fun MainScreen() {
         }
     ) { innerPadding ->
         if (selectedTab == 1) {
-            WebSnifferScreen(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding),
-                onUseCapturedMedia = { capturedUrl, referer, userAgent, cookie ->
-                    urlInput = capturedUrl
-                    refererInput = referer
-                    userAgentInput = userAgent
-                    cookieInput = cookie
-                    showHeaders = true
-                    availableFormats = emptyList()
-                    scannedTitle = null
-                    selectedFormatId = "bestvideo+bestaudio/best"
-                    selectedTab = 0
-                }
-            )
+                    .padding(innerPadding)
+            ) {
+                WebSnifferScreen(
+                    onSelectSniffedMedia = { capturedUrl: String, referer: String, userAgent: String, cookie: String ->
+                        urlInput = capturedUrl
+                        refererInput = referer
+                        userAgentInput = userAgent
+                        cookieInput = cookie
+                        showHeaders = true
+                        availableFormats = emptyList()
+                        scannedTitle = null
+                        selectedFormatId = "bestvideo+bestaudio/best"
+                        selectedTab = 0
+                    }
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier
