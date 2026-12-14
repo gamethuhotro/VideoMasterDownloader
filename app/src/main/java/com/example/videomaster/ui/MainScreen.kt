@@ -412,4 +412,154 @@ fun MainScreen(sharedUrl: String? = null) {
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.HighQuality, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = scannedTitle ?: "Chọn chất lượng video",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                availableFormats.forEach { option ->
+                                    FilterChip(
+                                        selected = selectedFormatId == option.formatId,
+                                        onClick = { selectedFormatId = option.formatId },
+                                        label = {
+                                            Text("${option.label} • ${option.fileSizeApprox}")
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (tasks.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Danh sách tải xuống (${tasks.size})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    items(tasks, key = { it.taskId }) { task ->
+                        DownloadTaskCard(
+                            task = task,
+                            onCancel = { VideoDownloadService.cancelDownload(context, task.taskId) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadTaskCard(
+    task: DownloadTaskState,
+    onCancel: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (task.status == DownloadStatus.DOWNLOADING ||
+                    task.status == DownloadStatus.ANALYZING ||
+                    task.status == DownloadStatus.MERGING
+                ) {
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Default.Close, contentDescription = "Hủy tải")
+                    }
+                }
+            }
+
+            LinearProgressIndicator(
+                progress = { (task.progressPercent / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(4.dp))
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val statusLabel = when (task.status) {
+                    DownloadStatus.QUEUED -> "Đang chờ..."
+                    DownloadStatus.ANALYZING -> "Đang phân tích luồng..."
+                    DownloadStatus.DOWNLOADING -> "Đang tải (${task.progressPercent.toInt()}%)"
+                    DownloadStatus.MERGING -> "FFmpeg đang ghép hình + tiếng..."
+                    DownloadStatus.COMPLETED -> "Hoàn tất"
+                    DownloadStatus.FAILED -> "Thất bại"
+                    DownloadStatus.CANCELED -> "Đã hủy"
+                }
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (task.status == DownloadStatus.FAILED) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "${task.speedText} • ${task.sizeText} • ETA ${task.etaText}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            task.outputPath?.let { path ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "Đã lưu: $path",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+            }
+
+            task.errorMessage?.let { err ->
+                Text(
+                    text = err,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
